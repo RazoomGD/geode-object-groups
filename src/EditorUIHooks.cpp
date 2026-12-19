@@ -1,5 +1,5 @@
 #include "EditorUI.hpp"
-#include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
+#include <alphalaneous.editortab_api/API.hpp>
 // #include <alphalaneous.tinker/include/ObjectTooltips.hpp>
 // #include <alphalaneous.tinker/include/UIScaling.hpp>
 
@@ -53,7 +53,7 @@ void MyEditorUI::showUI(bool show) {
 		}
 	}
 	if (m_fields->pinnedGroupsNode) {
-		m_fields->pinnedGroupsNode->setVisible(show ? m_selectedMode == 2 : false);
+		m_fields->pinnedGroupsNode->setVisible(show && alpha::editor_tabs::getCurrentModeID() == alpha::editor_tabs::Build);
 	}
 }
 
@@ -82,6 +82,8 @@ bool MyEditorUI::init(LevelEditorLayer* editorLayer) {
 		m_fields->GROUPS[i] = nullptr;
 	}
 	
+	if (!EditorUI::init(editorLayer)) return false;
+	
 	// try to load saved configuration
 	auto file = Mod::get()->getConfigDir(true).append("OGv2_config.json");
 	switch (readConfigFromJson(file.string())) {
@@ -102,11 +104,6 @@ bool MyEditorUI::init(LevelEditorLayer* editorLayer) {
 		}
 		default: break;
 	}
-
-	// that fix
-	// pinnedObjectsByViperGoofyAhhFix();
-
-	if (!EditorUI::init(editorLayer)) return false; // ! init 
 
 	// prevent overlapping with my menus
 	getChildByID("build-tabs-menu")->setZOrder(6); 
@@ -159,35 +156,26 @@ bool MyEditorUI::init(LevelEditorLayer* editorLayer) {
 	}
 	Global::get().m_pinnedGroupsStates.clear();
 
-	// add toggleMode() callback because EditorTabAPI breaks this hook
-	alpha::editor_tabs::addModeSwitchCallback([this](auto id){
-		bool isBuildMode = id == alpha::editor_tabs::BUILD;
-		if (auto menu = m_fields->rowMenu) {
-			menu->setVisible(isBuildMode && Global::get().m_isEditMode);
-			m_fields->rowMenu2->setVisible(false);
-			m_fields->buildTabRightMenu->setVisible(isBuildMode);
-			m_fields->buildTabLeftMenu->setVisible(isBuildMode);
-		}
-		if (m_fields->pinnedGroupsNode) {
-			m_fields->pinnedGroupsNode->setVisible(isBuildMode);
-		}
+	auto buildMode = alpha::editor_tabs::getMode(alpha::editor_tabs::Build);
+	updateBuildUI(alpha::editor_tabs::getCurrentMode() == buildMode);
+	addEventListener(alpha::editor_tabs::Mode::SwitchModeEvent(buildMode), [this](bool show) {
+		updateBuildUI(show);
+		return ListenerResult::Propagate;
 	});
 
 	// add tab switch callback to hide and show groups
-	alpha::editor_tabs::addTabSwitchCallback([this](auto id) {
-		if (auto group = getOpenedOrHoveredGroupV2()) {
-			if (auto tabRes = alpha::editor_tabs::nodeForTab(id)) {
-				if (tryGetBarInfo(**tabRes)) { // make sure this is my tab
-					auto bar = static_cast<EditButtonBar*>(**tabRes);
-					if (bar->m_buttonArray->containsObject(group->getCmi())) {
-						group->setVisible(true);
-						return;
-					}
+	for (const auto& tab : buildMode->getAllTabs()) {
+		auto bar = tab->getNode();
+		if (!tryGetBarInfo(bar)) continue;
+		bar->addEventListener(alpha::editor_tabs::Tab::SwitchTabEvent(tab.get()), [this, bar](bool show) {
+			if (auto group = getOpenedOrHoveredGroupV2()) {
+				if (bar->getItems()->containsObject(group->getCmi())) {
+					group->setVisible(show);
 				}
 			}
-			group->setVisible(false);
-		}
-	});
+			return ListenerResult::Propagate;
+		});
+	}
 
 	// keybinds
 	addEventListener(KeybindSettingPressedEventV3(GEODE_MOD_ID, "goto-object"), [this](const Keybind& keybind, bool down, bool repeat, double timestamp) {
@@ -226,22 +214,20 @@ bool MyEditorUI::init(LevelEditorLayer* editorLayer) {
 		return ListenerResult::Propagate;
 	});
 	updateUiScale();
-
+	runAction(CallFuncExt::create([this] {
+		updatePinnedGroupsScale();
+	}));
 
 	return true;
 }
 
 
-void MyEditorUI::toggleMode(CCObject* sender) {
-	EditorUI::toggleMode(sender);
-	// if (auto menu = m_fields->rowMenu) {
-	// 	menu->setVisible(m_selectedMode == 2 && Global::get().m_isEditMode);
-	// 	m_fields->buildTabRightMenu->setVisible(m_selectedMode == 2);
-	// 	m_fields->buildTabLeftMenu->setVisible(m_selectedMode == 2);
-	// }
-	// if (m_fields->pinnedGroups) {
-	// 	m_fields->pinnedGroups->setVisible(m_selectedMode == 2);
-	// }
+void MyEditorUI::updateBuildUI(bool show) {
+	m_fields->rowMenu->setVisible(show && Global::get().m_isEditMode);
+	m_fields->rowMenu2->setVisible(false);
+	m_fields->buildTabRightMenu->setVisible(show);
+	m_fields->buildTabLeftMenu->setVisible(show);
+	m_fields->pinnedGroupsNode->setVisible(show);
 }
 
 

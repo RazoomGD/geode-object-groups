@@ -18,6 +18,7 @@ static const char* bgIdToName[12] = {
 };
 
 BarInfo* tryGetBarInfo(CCNode* editButtonBar) {
+    if (!editButtonBar) return nullptr;
     if (auto uo = editButtonBar->getUserObject(BAR_USER_OBJ_ID)) {
         return static_cast<BarInfo*>(uo);
     }
@@ -57,19 +58,23 @@ EditorScale getEditorScale() {
 float getTabScale() {
     static float lastValue = 0.8;
 	if (auto someBar = Global::editor()->getChildByID("pixel-tab-bar")) {
-        if (auto pgs = static_cast<EditButtonBar*>(someBar)->m_scrollLayer->m_pages) {
-            float customOGScale = Global::get().m_settings.m_groupCustomScale;
-            if (auto menu = someBar->getChildByIDRecursive("alphalaneous.tinker/items-menu")) {
-                lastValue = someBar->getScale() * menu->getScale() * customOGScale;
-                return lastValue;
-            }
-            if (auto p = static_cast<CCNode*>(pgs->firstObject())) {
-                if (auto menu = static_cast<ButtonPage*>(p)->getChildByType<CCMenu>(0)) {
-                    lastValue = someBar->getScale() * menu->getScale() * customOGScale;
-                    return lastValue;
-                }
-            }
+        float customOGScale = Global::get().m_settings.m_groupCustomScale;
+        if (auto menu = someBar->getChildByID("button-menu")) {
+            lastValue = someBar->getScale() * menu->getScale() * customOGScale;
+            return lastValue;
         }
+        if (auto menu = someBar->getChildByIDRecursive("alphalaneous.tinker/items-menu")) {
+            lastValue = someBar->getScale() * menu->getScale() * customOGScale;
+            return lastValue;
+        }
+        // if (auto pgs = static_cast<EditButtonBar*>(someBar)->m_scrollLayer->m_pages) {
+        //     if (auto p = static_cast<CCNode*>(pgs->firstObject())) {
+        //         if (auto menu = static_cast<ButtonPage*>(p)->getChildByType<CCMenu>(0)) {
+        //             lastValue = someBar->getScale() * menu->getScale() * customOGScale;
+        //             return lastValue;
+        //         }
+        //     }
+        // }
     }
 	return lastValue; // idk
 }

@@ -2,7 +2,7 @@
 #include <Geode/modify/GameManager.hpp>
 
 class $modify(GameManager) {
-    gd::string stringForCustomObject(int customObjectID) {
+    std::string stringForCustomObject(int customObjectID) {
         if (isMyCustomObject(customObjectID)) {
             if (auto editor = Global::editor()) {
                 auto &cuObjs = editor->m_fields->myCustomObjects;

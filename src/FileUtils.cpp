@@ -3,30 +3,32 @@
 
 #include <iostream>
 #include <fstream>
+#include <asp/fs/Path.hpp>
 
-#include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
+#include <alphalaneous.editortab_api/API.hpp>
 
 using namespace matjson;
 
 $on_mod(Loaded) {
-    // make sure config file exists
-    auto path = Mod::get()->getConfigDir(true).append("OGv2_config.json");
-    if (!std::filesystem::exists(path)) {
-        auto pathDefault = Mod::get()->getResourcesDir().append("OGv2_config_default.json");
-        log::info("User config file ({}) not found!", path.string());
-        if (!std::filesystem::exists(pathDefault)) {
-            // no way to get config
+    auto mod = Mod::get();
+
+    auto configPath = mod->getConfigDir(true) / "OGv2_config.json";
+    auto defaultPath = mod->getResourcesDir() / "OGv2_config_default.json";
+
+    if (!configPath.exists()) {
+        log::info("User config file ({}) not found!", configPath.string());
+
+        if (!defaultPath.exists()) {
             log::error("DEFAULT CONFIG FILE NOT FOUND! YOU SHOULD NOT HAVE DELETED IT!");
-            log::error("PATH: {}", pathDefault.string());
+            log::error("PATH: {}", defaultPath.string());
         } else {
-            std::ifstream src(pathDefault, std::ios::binary);
-            std::ofstream dst(path, std::ios::binary);
+            std::ifstream src(defaultPath.string(), std::ios::binary);
+            std::ofstream dst(configPath.string(), std::ios::binary);
             dst << src.rdbuf();
             log::info("Config file updated from the default config");
         }
     }
 }
-
 
 // write config to json file. Return 0 on success, -1 on file error
 int writeConfigToJson(std::string filename) {
@@ -37,12 +39,14 @@ int writeConfigToJson(std::string filename) {
     
     // foreach bar with my user object
     auto allTabs = alpha::editor_tabs::getAllTabs();
-    for (auto node : *allTabs) {
-    	if (auto barInfo = tryGetBarInfo(node)) {
-            auto jsonArray = Global::editor()->barToJsonValue(static_cast<EditButtonBar*>(node), custom);
-            auto tabIdx = fmt::format("tab_{}", barInfo->m_tabIndx);
-            config[tabIdx] = jsonArray;
-            savedTabs.insert(barInfo->m_tabIndx);
+    for (auto tab : allTabs) {
+        if (auto node = tab->getNode()) {
+            if (auto barInfo = tryGetBarInfo(node)) {
+                auto jsonArray = Global::editor()->barToJsonValue(static_cast<EditButtonBar*>(node), custom);
+                auto tabIdx = fmt::format("tab_{}", barInfo->m_tabIndx);
+                config[tabIdx] = jsonArray;
+                savedTabs.insert(barInfo->m_tabIndx);
+            }
         }
     }
 

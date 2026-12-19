@@ -2,28 +2,15 @@
 #include "popups/AddObjectActionPopup.hpp"
 #include "popups/MoreOptionsPopup.hpp"
 #include "popups/DeleteGroupActionPopup.hpp"
-#include "popups/SearchPopup.hpp"
 #include "ObjectFoundEvent.hpp"
-#include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
+#include <alphalaneous.editortab_api/API.hpp>
 
 // mathematically correct a % b
 inline int mod(int a, int b) {return (a % b + b) % b;}
 
-static void setTabIcons(CCMenuItemToggler* toggler, CCNode* on, CCNode* off){
-	auto offBtnSprite = toggler->m_offButton->getNormalImage();
-	auto onBtnSprite = toggler->m_onButton->getNormalImage();
-	offBtnSprite->removeAllChildren();
-	onBtnSprite->removeAllChildren();
-	onBtnSprite->addChildAtPosition(on, Anchor::Center, ccp(0, -1));
-	if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(off))
-		rgba->setOpacity(150);
-	offBtnSprite->addChildAtPosition(off, Anchor::Center, ccp(0, -1));
-}
-
-
-static std::string convertToEditorTabApiTabId(const std::string &normalId) {
-	return utils::string::replace(normalId, "-tab-bar", "");
-}
+// static std::string convertToEditorTabApiTabId(const std::string &normalId) {
+// 	return utils::string::replace(normalId, "-tab-bar", "");
+// }
 
 struct BarSize {int rows; int cols;};
 
@@ -34,11 +21,12 @@ struct BarSize getBarSize() {
 	};
 }
 
-static void reloadBarItems(EditButtonBar* bar, bool keepPage=true) {
-	if (bar && bar->m_buttonArray) {
-		auto sz = getBarSize();
-		// 'columns' and 'rows' args are in wrong order here, bruh
-		bar->loadFromItems(bar->m_buttonArray, sz.cols, sz.rows, keepPage);
+static void reloadBarItems(EditButtonBar* bar) {
+	for (const auto& tab : alpha::editor_tabs::getAllTabs()) {
+		if (auto node = tab->getNode(); node && node == bar) {
+			node->reloadAllItems();
+			return;
+		}
 	}
 }
 
@@ -205,29 +193,40 @@ void MyEditorUI::updateUiScale() {
 	auto minX = cat->getPositionX() - cat->getAnchorPoint().x * cat->getScaledContentWidth();
 	m_fields->buildTabLeftMenu->setPosition(ccp((6 + minX + cat->getContentWidth()) * tabScale, 2.5));
 	m_fields->buildTabLeftMenu->setScale(0.9 * tabScale);
+
+	updatePinnedGroupsScale();
+}
+
+void MyEditorUI::updatePinnedGroupsScale() {
+	auto pinLayer = m_fields->pinnedGroupsNode;
+	float oldScale = pinLayer->getScale();
+	float newScale = getTabScale();
+	if (newScale > 0.f && newScale != oldScale) {
+		pinLayer->setScale(newScale);
+		for (auto group : pinLayer->getChildrenExt<Group>()) {
+			group->setPosition(group->getPosition() * (oldScale / newScale));
+		}
+	}
 }
 
 // create bar according to object groups config
-void MyEditorUI::loadGroups(EditButtonBar* bar, CCArray* oldButtons, int tab, int p1, int p2, bool p3) {
+void MyEditorUI::loadGroups(CCArray* items, int tab) {
 	auto &allGroups = m_fields->GROUPS;
 	if (tab >= allGroups.size() || allGroups[tab] == nullptr) {
-		bar->loadFromItems(oldButtons, p1, p2, p3);
-		// fix arrows overlapping
-        if (bar->m_scrollLayer) bar->m_scrollLayer->setZOrder(2);
 		return;
 	}
 
-	Global::editor()->m_createButtonArray->removeObjectsInArray(oldButtons);
+	Global::editor()->m_createButtonArray->removeObjectsInArray(items);
 
 	std::vector<int> allOldIdsOrdered;
-	for (auto* btn : CCArrayExt<CreateMenuItem*>(oldButtons)) {
+	for (auto* btn : CCArrayExt<CreateMenuItem*>(items)) {
 		allOldIdsOrdered.push_back(btn->m_objectID);
 	}
 
 	std::set<int> allOldIds(allOldIdsOrdered.begin(), allOldIdsOrdered.end());
 	std::set<int> clearedIds;
 
-	auto buttons = CCArray::create();
+	items->removeAllObjects();
 	auto config = allGroups[tab];
 
 	// fill group-cleared ids
@@ -247,11 +246,11 @@ void MyEditorUI::loadGroups(EditButtonBar* bar, CCArray* oldButtons, int tab, in
 	// create new array obj buttons
 	for (auto* group : CCArrayExt<Group*>(config)) {
 		if (!group->isSingle() || group->isUserCreated()) {
-			buttons->addObject(group->getCmi());
+			items->addObject(group->getCmi());
 		} else {
 			auto id = group->getObjIds()[0];
 			if (allOldIds.contains(id) && !clearedIds.contains(id)) {
-				buttons->addObject(group->getCmi());
+				items->addObject(group->getCmi());
 				clearedIds.insert(id);
 			}
 		}
@@ -262,68 +261,58 @@ void MyEditorUI::loadGroups(EditButtonBar* bar, CCArray* oldButtons, int tab, in
 		for (auto objId : allOldIdsOrdered) {
 			if (clearedIds.contains(objId)) continue;
 			auto btn = getCustomCreateBtn(objId, getItemBtnColor(objId));
-			buttons->addObject(btn);
+			items->addObject(btn);
 		}
 	}
 
-	bar->loadFromItems(buttons, p1, p2, p3);
-
 	// don't need it anymore, release buttons
 	allGroups[tab] = nullptr;
-
-	// fix arrows overlapping
-	if (bar->m_scrollLayer) bar->m_scrollLayer->setZOrder(2);
 }
 
 
 void MyEditorUI::setupExtraTabs(std::set<uint8_t> const &which) {
-	auto sz = getBarSize();
-
 	for (int i = 0; i < 16; i++) {
 		if (!which.contains(i)) continue;
 
-		std::string tabId = fmt::format("extra-tab-{}"_spr, i+1);
+		std::string tabId = fmt::format("extra-tab-{}"_spr, i + 1);
+		int tabIdx = 13 + i;
 
-		alpha::editor_tabs::addTab(tabId, alpha::editor_tabs::BUILD,
-			[this, sz, i] { // Crate the tab
-				auto ret = alpha::editor_tabs::createEditButtonBar({});
-				ret->m_hasCreateItems = true;
+		// note: EditorTab is actually a good old EditButtonBar, 
+		// note: Tab and Mode are some EditorTabApi abstractions, not even CCNode
+		auto buildMode = alpha::editor_tabs::getMode(alpha::editor_tabs::Build);
+		auto editButtonBar = alpha::editor_tabs::EditorTab::create(CCArray::create(), 0, true);
+		auto objStr = Mod::get()->getSavedValue<std::string>(fmt::format("tab_{}_icon", tabIdx), "");
+		buildMode->createTab(tabId, editButtonBar, createTabIcon(objStr, tabIdx));
 
-				ret->setUserObject(BAR_USER_OBJ_ID, new BarInfo(13+i));
-				loadGroups(ret, ret->m_buttonArray, 13+i, sz.cols, sz.rows, true);
-
-				return ret;
-			}, 
-			[] {
-				return CCSprite::create();
-			}
-		);
-
-		if (auto toggler = alpha::editor_tabs::togglerForTab(tabId)) {
-			auto objStr = Mod::get()->getSavedValue<std::string>(fmt::format("tab_{}_icon", 13+i), "");
-			setSpiteToTabByIndexFromString(objStr, *toggler, 13+i);
-		}
+		editButtonBar->setUserObject(BAR_USER_OBJ_ID, new BarInfo(tabIdx));
+		loadGroups(editButtonBar->getItems(), tabIdx);
+		editButtonBar->reloadAllItems();
 	}
 }
 
 
 void MyEditorUI::setupVanillaTabs() {
-	auto sz = getBarSize();
-	auto tabsMenu = getChildByID("build-tabs-menu");
-
 	for (int i = 0; i < 13; i++) {
 		auto tabId = vanillaTabsInfo[i].barId;
-		
-		if (auto bar = static_cast<EditButtonBar*>(getChildByID(tabId))) {
-			bar->setUserObject(BAR_USER_OBJ_ID, new BarInfo(i));
-			loadGroups(bar, bar->m_buttonArray, i, sz.cols, sz.rows, true);
-		}
+		auto tabIdAttempt2 = utils::string::replace(tabId, "-tab-bar", "");
 
-		auto shortTabId = convertToEditorTabApiTabId(tabId);
-		if (auto toggler = alpha::editor_tabs::togglerForTab(shortTabId)) {
+		auto tab = alpha::editor_tabs::getTab(tabId);
+		if (!tab) tab = alpha::editor_tabs::getTab(tabIdAttempt2);
+		if (!tab) continue;
+
+		if (auto bar = tab->getNode()) {
+			bar->setUserObject(BAR_USER_OBJ_ID, new BarInfo(i));
+			loadGroups(bar->getItems(), i);
+			bar->reloadAllItems();
+		}
+		if (auto toggler = tab->getTabToggler()) {
 			auto objStr = Mod::get()->getSavedValue<std::string>(fmt::format("tab_{}_icon", i), "");
 			if (!objStr.empty()) {
-				setSpiteToTabByIndexFromString(objStr, static_cast<CCMenuItemToggler*>(*toggler), i);
+				auto icon = createTabIcon(objStr, i);
+				auto oldIcon = toggler->getIcon();
+				auto pos = oldIcon ? oldIcon->getPosition() : ccp(toggler->getContentWidth() / 2, toggler->getContentHeight() / 2);
+				toggler->setIcon(icon);
+				icon->setPosition(pos);
 			}
 		}
 	}
@@ -433,7 +422,7 @@ void MyEditorUI::onToggleEditGroupsMode(CCObject* sender) {
 		} else {
 			enableEditMode(false);
 		}
-	} else if (m_selectedMode == 2 /* build mode */) {
+	} else if (alpha::editor_tabs::getCurrentModeID() == alpha::editor_tabs::Build) {
 		// enable
 		enableEditMode(true);
 	}
@@ -484,11 +473,12 @@ void MyEditorUI::updateHover(float dt) {
 	// I know that you, Alphalaneous, is the only person (besides me) who might ever read this
 	// I hope you don't mind if I just throw you tooltip away from the screen ;)
 	const auto hideTinkerTooltip = [this] {
-		if (auto tooltipHover = getChildByID("alphalaneous.tinker/tooltip-hover-node")) {
-			if (auto tooltip = tooltipHover->getChildByID("alphalaneous.tinker/tooltip-background")) {
-				tooltip->setPositionY(-999);
-			}
-		}
+		// if (auto tooltipHover = getChildByID("alphalaneous.tinker/tooltip-hover-node")) {
+		// 	if (auto tooltip = tooltipHover->getChildByID("alphalaneous.tinker/tooltip-background")) {
+		// 		tooltip->setPositionY(-999);
+		// 	}
+		// }
+		// ok, now you update position every frame. Probably you do mind.
 	};
 
 	const auto foundHoveredCmi = [this, hideTinkerTooltip, closeHoveredGroup] (CreateMenuItem* cmi) {
@@ -513,13 +503,26 @@ void MyEditorUI::updateHover(float dt) {
 		return closeHoveredGroup();
 	}
 
-	// check possible touch-blocking children
-	if (CCScene::get()->getChildByType<FLAlertLayer>(0) || m_editorLayer->getChildByID("EditorPauseLayer")) {
+	// check pause layer
+	if (m_editorLayer->getChildByID("EditorPauseLayer")) {
 		return closeHoveredGroup();
 	}
 
+	// check EditorWindowPopups on CCScene
+	for (auto child : CCScene::get()->getChildrenExt()) {
+		if (auto ewp = typeinfo_cast<EditorWindowPopup*>(child)) {
+			auto ewpBox = ewp->m_background->boundingBox();
+			auto posOnEwpLayer = ewp->m_mainLayer->convertToNodeSpace(mouse);
+			if (ewpBox.containsPoint(posOnEwpLayer)) {
+				return closeHoveredGroup();
+			}
+		} else if (typeinfo_cast<FLAlertLayer*>(child)) {
+			return closeHoveredGroup();
+		}
+	}
+
 	// special cases
-	if (m_editorLayer->m_playbackMode == PlaybackMode::Playing || m_selectedMode != 2) {
+	if (m_editorLayer->m_playbackMode == PlaybackMode::Playing || alpha::editor_tabs::getCurrentModeID() != alpha::editor_tabs::Build) {
 		return closeHoveredGroup();
 	}
 
@@ -590,7 +593,16 @@ void MyEditorUI::updateHover(float dt) {
 	
 	// find visible buttons
 	int firstIndex, lastIndex;
-	bool isScroll = currentBar->getChildByID("alphalaneous.tinker/buttons-scroll-layer");
+	bool isScroll = false;
+	if (auto idk1 = currentBar->getChildByID("alphalaneous.editortab_api/container")) {
+		if (auto idk2 = idk1->getChildByID("alphalaneous.tinker/content-container")) {
+			if (auto idk3 = idk2->getChildByID("alphalaneous.tinker/buttons-scroll-bar")) {
+				// found Tinker's scrollbar
+				isScroll = idk3->isVisible();
+			}
+		}
+	}
+
 	if (isScroll) {
 		firstIndex = 0;
 		lastIndex = currentBar->m_buttonArray->count() - 1;
@@ -605,8 +617,15 @@ void MyEditorUI::updateHover(float dt) {
 		return closeHoveredGroup();
 	}
 
+	while (firstIndex < lastIndex && !static_cast<CCNode*>(currentBar->m_buttonArray->objectAtIndex(firstIndex))->getParent()) {
+		firstIndex++;
+	}
+
 	auto firstButton = static_cast<CCNode*>(currentBar->m_buttonArray->objectAtIndex(firstIndex));
 	auto menu = firstButton->getParent();
+	if (!menu) {
+		return closeHoveredGroup();
+	}
 
 	// check hover over button menu
 	CCPoint posOnMenu = menu->convertToNodeSpace(mouse);
@@ -621,16 +640,17 @@ void MyEditorUI::updateHover(float dt) {
 			// found
 			return foundHoveredCmi(cmi);
 		}
+		if (!cmi->getParent()) break;
 	}
 }
 
 
 // helper function to find out whether my tab is opened now
 EditButtonBar* MyEditorUI::getCurrentTabIfAllowed() {
-	if (auto currTabId = alpha::editor_tabs::getCurrentTab()) {
-		if (auto node = alpha::editor_tabs::nodeForTab(*currTabId)) {
-			if (tryGetBarInfo(*node)) {
-				return static_cast<EditButtonBar*>(**node);
+	if (auto currTab = alpha::editor_tabs::getCurrentTab()) {
+		if (auto node = currTab->getNode()) {
+			if (tryGetBarInfo(node)) {
+				return node;
 			}
 		}
 	}
@@ -830,26 +850,34 @@ void MyEditorUI::onMoveButton(CCObject* sender) {
 		} else {
 			if (index == currentTab->m_buttonArray->count() - 1) sign = 1;
 		}
-		if (sign) { // move to next/prev tab
-			if (auto tabIndex = alpha::editor_tabs::indexForTab(currentTab)) {
-				for (int i = 1; i < 20; i++) {
-					int tryTabIndex = *tabIndex + i * sign;
-					if (auto tryTab = alpha::editor_tabs::tabForIndex(tryTabIndex, alpha::editor_tabs::BUILD)) {
-						if (tryGetBarInfo(*tryTab)) { // found, move object to this tab
-							auto newTab = static_cast<EditButtonBar*>(**tryTab);
-							newIndex = sign == 1 ? 0 : newTab->m_buttonArray->count(); 
-							newTab->m_buttonArray->insertObject(btn, newIndex);
-							currentTab->m_buttonArray->removeObjectAtIndex(index);
-							reloadBarItems(currentTab);
-							reloadBarItems(newTab);
-							goToPageWithCmi(btn);
-							Global::get().m_hasUnsavedOGChanges = true;
-							if (auto singleGroup = Group::get(btn)) {
-								singleGroup->setUserCreated(true);
-							}
-							break;
-						}
+		if (sign != 0) { // move to next/prev tab
+			auto allTabs = alpha::editor_tabs::getAllTabs();
+			std::sort(allTabs.begin(), allTabs.end(), [](auto a, auto b) {
+				return a->getIndex().unwrapOrDefault() < b->getIndex().unwrapOrDefault();
+			});
+			int currTabIndex = -1;
+			for (int i = 0; i < allTabs.size(); i++) {
+				if (allTabs[i]->getNode() == currentTab) {
+					currTabIndex = i;
+					break;
+				}
+			}
+			int tryTabIndex = currTabIndex + sign;
+			for (; 0 <= tryTabIndex && tryTabIndex < allTabs.size(); tryTabIndex += sign) {
+				auto tryTab = allTabs[tryTabIndex];
+				if (tryGetBarInfo(tryTab->getNode())) { // found, move object to this tab
+					auto newTab = tryTab->getNode();
+					newIndex = sign == 1 ? 0 : newTab->m_buttonArray->count(); 
+					newTab->m_buttonArray->insertObject(btn, newIndex);
+					currentTab->m_buttonArray->removeObjectAtIndex(index);
+					reloadBarItems(currentTab);
+					newTab->reloadAllItems();
+					goToPageWithCmi(btn);
+					Global::get().m_hasUnsavedOGChanges = true;
+					if (auto singleGroup = Group::get(btn)) {
+						singleGroup->setUserCreated(true);
 					}
+					break;
 				}
 			}
 			return;
@@ -1144,14 +1172,17 @@ void MyEditorUI::createIconForTheTabFromSelectedObjects() {
 	
 	// set new icon to the current tab (if it's mine)
 	if (auto currentTab = getCurrentTabIfAllowed()) {
-		auto shortTabId = convertToEditorTabApiTabId(currentTab->getID());
-		if (auto toggler = alpha::editor_tabs::togglerForTab(shortTabId)) {
+		if (auto toggler = alpha::editor_tabs::getCurrentTab()->getTabToggler()) {
 			std::string str;
 			for (auto* obj : CCArrayExt<GameObject*>(selected)) {
 				str = str.append(obj->getSaveString(levelLayer)).append(";");
 			}
 			if (auto uObj = tryGetBarInfo(currentTab)) {
-				if (setSpiteToTabByIndexFromString(str, *toggler, uObj->m_tabIndx)) {
+				if (auto icon = createTabIcon(str, uObj->m_tabIndx)) {
+					auto oldIcon = toggler->getIcon();
+					auto pos = oldIcon ? oldIcon->getPosition() : ccp(toggler->getContentWidth() / 2, toggler->getContentHeight() / 2);
+					toggler->setIcon(icon);
+					icon->setPosition(pos);
 					Mod::get()->setSavedValue(fmt::format("tab_{}_icon", uObj->m_tabIndx), str);
 					shortAlert(str.empty() ? "Reset icon!" : "Set icon!");
 					return;
@@ -1166,23 +1197,20 @@ void MyEditorUI::createIconForTheTabFromSelectedObjects() {
 
 
 // if str is empty, reset to default
-bool MyEditorUI::setSpiteToTabByIndexFromString(const std::string& objectString, CCMenuItemToggler* tab, uint8_t tabIdx) {
+CCNode* MyEditorUI::createTabIcon(const std::string& objectString, uint8_t tabIdx) {
 
 	if (objectString.empty()) {
 		if (tabIdx < 13) {
 			auto icon = CCSprite::createWithSpriteFrameName(vanillaTabsInfo[tabIdx].textureName);
 			icon->setScale(vanillaTabsInfo[tabIdx].textureScale);
-			setTabIcons(tab, icon, icon);
+			return icon;
 		} else {
 			auto icon = CCLabelBMFont::create(std::to_string(tabIdx-13+1).c_str(), "bigFont.fnt");
 			icon->setScale(0.5f);
-			setTabIcons(tab, icon, icon);
+			return icon;
 		}
-		
-		return true;
 	}
 
-	auto levelLayer = LevelEditorLayer::get();
 	auto arr = CCArray::create();
 
 	auto spr = spriteFromObjectString(objectString, false, false, 0, arr, nullptr, nullptr);
@@ -1198,11 +1226,7 @@ bool MyEditorUI::setSpiteToTabByIndexFromString(const std::string& objectString,
 	spr->setScale(std::min(vScaleRatio, hScaleRatio));
 
 	spr->setCascadeOpacityEnabled(true);
-	spr->setOpacity(150);
-
-	setTabIcons(tab, spr, spr);
-
-	return true;
+	return spr;
 }
 
 // return json array
@@ -1224,8 +1248,8 @@ matjson::Value MyEditorUI::barToJsonValue(EditButtonBar* bar, std::set<int> &cus
 
 
 void MyEditorUI::execForeachGroup(std::function<void(Group*, int tabIndex)> func, int whatTab) {
-	if (auto allTabs = alpha::editor_tabs::getAllTabs()) {
-		for (auto bar : *allTabs) {
+	for (auto tab : alpha::editor_tabs::getAllTabs()) {
+		if (auto bar = tab->getNode()) {
 			if (auto uObj = tryGetBarInfo(bar)) {
 				int tabIdx = uObj->m_tabIndx;
 				if (whatTab != -1 && whatTab != tabIdx) continue;
@@ -1281,20 +1305,20 @@ void MyEditorUI::addButtonsAndReloadButtonBar(CCArrayExt<CreateMenuItem*> button
 }
 
 
-void MyEditorUI::toggleSearch(bool forceToggleOff) {
-	if (!m_fields->searchTabBar) return;
-	if (auto oldPopup = CCScene::get()->getChildByID("search-popup"_spr)) {
-		// already opened
-		static_cast<GroupSearchPopup*>(oldPopup)->onClose(nullptr);
-		return; 
-	}
-	if (!forceToggleOff) {
-		auto popup = GroupSearchPopup::create();
-		popup->setID("search-popup"_spr);
-		popup->setPositionY(popup->getPositionY() + 70);
-		popup->show();
-	}
-}
+// void MyEditorUI::toggleSearch(bool forceToggleOff) {
+// 	if (!m_fields->searchTabBar) return;
+// 	if (auto oldPopup = CCScene::get()->getChildByID("search-popup"_spr)) {
+// 		// already opened
+// 		static_cast<GroupSearchPopup*>(oldPopup)->onClose(nullptr);
+// 		return; 
+// 	}
+// 	if (!forceToggleOff) {
+// 		auto popup = GroupSearchPopup::create();
+// 		popup->setID("search-popup"_spr);
+// 		popup->setPositionY(popup->getPositionY() + 70);
+// 		popup->show();
+// 	}
+// }
 
 
 void MyEditorUI::performSearchResult(const std::string& query) {
@@ -1399,21 +1423,20 @@ void MyEditorUI::goToPageWithCmi(CreateMenuItem* target, bool focus) {
 	int const pgSize = sz.cols * sz.rows;
 
 	auto allTabs = alpha::editor_tabs::getAllTabs();
-	if (!allTabs) return;
 
 	// foreach tab
-	for (auto node : *allTabs) {
-		if (!tryGetBarInfo(node)) continue;
-		auto bar = static_cast<EditButtonBar*>(node);
-		auto shortTabId = convertToEditorTabApiTabId(node->getID());
-		
-		// foreach item in my tab
-		for (int i = 0; i < bar->m_buttonArray->count(); i++) {
-			if (target == bar->m_buttonArray->objectAtIndex(i)) {
-				alpha::editor_tabs::switchTab(shortTabId);
-				bar->goToPage(i / pgSize);
-				if (focus) setNewFocusedCmi(target);
-				return;
+	for (auto tab : allTabs) {
+		if (auto bar = tab->getNode()) {
+			if (!tryGetBarInfo(bar)) continue;			
+			// foreach item in my tab
+			for (int i = 0; i < bar->m_buttonArray->count(); i++) {
+				if (target == bar->m_buttonArray->objectAtIndex(i)) {
+					alpha::editor_tabs::switchMode(tab->getMode());
+					tab->getMode()->switchTab(tab.get());
+					bar->goToPage(i / pgSize);
+					if (focus) setNewFocusedCmi(target);
+					return;
+				}
 			}
 		}
 	}
@@ -1424,54 +1447,55 @@ void MyEditorUI::goToObjectV2(int id, bool playEffect) {
 	int const pgSize = sz.cols * sz.rows;
 
 	auto allTabs = alpha::editor_tabs::getAllTabs();
-	if (!allTabs) return;
 
 	// foreach tab
-	for (auto node : *allTabs) {
-		if (!tryGetBarInfo(node)) continue;
-		auto bar = static_cast<EditButtonBar*>(node);
-		auto shortTabId = convertToEditorTabApiTabId(node->getID());
-		
-		// foreach item in my tab
-		for (int btnIdx = 0; btnIdx < bar->m_buttonArray->count(); btnIdx++) {
-			auto cmi = static_cast<CreateMenuItem*>(bar->m_buttonArray->objectAtIndex(btnIdx));
+	for (auto tab : allTabs) {
+		if (auto bar = tab->getNode()) {
+			if (!tryGetBarInfo(bar)) continue;
+			
+			// foreach item in my tab
+			for (int btnIdx = 0; btnIdx < bar->m_buttonArray->count(); btnIdx++) {
+				auto cmi = static_cast<CreateMenuItem*>(bar->m_buttonArray->objectAtIndex(btnIdx));
 
-			if (cmi->m_objectID != 0) {
-				if (cmi->m_objectID == id) {
-					// found single object
-					alpha::editor_tabs::switchTab(shortTabId);
-					bar->goToPage(btnIdx / pgSize);
-					if (playEffect) playCircleEffectOnCmi(cmi);
-					razoom::ObjectFoundEvent().send(cmi);
-					return;
-				}
-			} else if (auto group = Group::get(cmi); group && !group->isSingle()) {
-				auto &matrix = group->getMatrix();
-				for (int i = 0; i < matrix.size(); i++) {
-					auto &row = matrix[i];
-					for (int j = 0; j < row.size(); j++) {
-						if (id == row[j]) {
-							// found in group
-							bool openedOrPinned = group->getState() == GroupState::OPENED
-								|| group->getState() == GroupState::PINNED
-								|| group->getState() == GroupState::HOVERED;
-							
-							auto targetCmi = cmi;
-							if (openedOrPinned) {
-								if (auto innerCmi = group->getCmiByPosition(j, i)) {
-									targetCmi = innerCmi;
+				if (cmi->m_objectID != 0) {
+					if (cmi->m_objectID == id) {
+						// found single object
+						alpha::editor_tabs::switchMode(tab->getMode());
+						tab->getMode()->switchTab(tab.get());
+						bar->goToPage(btnIdx / pgSize);
+						if (playEffect) playCircleEffectOnCmi(cmi);
+						razoom::ObjectFoundEvent().send(cmi);
+						return;
+					}
+				} else if (auto group = Group::get(cmi); group && !group->isSingle()) {
+					auto &matrix = group->getMatrix();
+					for (int i = 0; i < matrix.size(); i++) {
+						auto &row = matrix[i];
+						for (int j = 0; j < row.size(); j++) {
+							if (id == row[j]) {
+								// found in group
+								bool openedOrPinned = group->getState() == GroupState::OPENED
+									|| group->getState() == GroupState::PINNED
+									|| group->getState() == GroupState::HOVERED;
+								
+								auto targetCmi = cmi;
+								if (openedOrPinned) {
+									if (auto innerCmi = group->getCmiByPosition(j, i)) {
+										targetCmi = innerCmi;
+									}
 								}
-							}
 
-							if (id == m_selectedObjectIndex) {
-								setNewSelectedGroupCmi(cmi);
-							}
+								if (id == m_selectedObjectIndex) {
+									setNewSelectedGroupCmi(cmi);
+								}
 
-							alpha::editor_tabs::switchTab(shortTabId);
-							bar->goToPage(btnIdx / pgSize);
-							razoom::ObjectFoundEvent().send(cmi);
-							if (playEffect) playCircleEffectOnCmi(targetCmi);
-							return;
+								alpha::editor_tabs::switchMode(tab->getMode());
+								tab->getMode()->switchTab(tab.get());
+								bar->goToPage(btnIdx / pgSize);
+								razoom::ObjectFoundEvent().send(cmi);
+								if (playEffect) playCircleEffectOnCmi(targetCmi);
+								return;
+							}
 						}
 					}
 				}

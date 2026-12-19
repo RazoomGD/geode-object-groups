@@ -1,22 +1,24 @@
-# Object Groups
+# <cj>Object Groups</c>
 
-Object Groups helps you organize editor objects by dividing them into groups. It allows you to <cj>create</c> and <cj>edit</c> groups directly from the game. And introduces other useful features such as <cy>group pinning</c>, <cy>group search</c> and <cy>sharing options</c>. 
+Tired of scrolling through countless pages just to find the object you need? <cj>Object Groups</c> lets you organize your build tabs exactly the way you want.
 
-- Check the [gallery](https://github.com/RazoomGD/geode-object-groups/blob/v2/Gallery.md) for some pictures of the mod
+Group related objects together, keep your favorites within reach, create your own groups and tabs with objects, groups and custom objects to have the quickest access to them!
+
+- Check out the [gallery](https://github.com/RazoomGD/geode-object-groups/blob/v2/Gallery.md) to see Object Groups in action!
 - Check the changelog for the exact list of features
-- You can ask me any questions about Object Groups on my [Discord server](https://discord.gg/wcWvtKHP8n)
+- Ask any questions about Object Groups on my [Discord server](https://discord.gg/wcWvtKHP8n)
 
 ***
 
-## Configuring groups
+## <cj>Configuring groups</c>
 
-Starting from version <cy>2.0.0</c> you can configure groups right from the game - just press the "settings" button at the right bottom corner of the build tab. 
+You can configure groups right from the game - just press the "settings" button at the right bottom corner of the build tab. 
 
 You can find the detailed explanation of the group editing features [here](https://github.com/RazoomGD/geode-object-groups/blob/v2/Configuring%20Object%20Groups%20v2.md).
 
 ***
 
-## Contribution
+## <cj>Contribution</c>
 
 You have several ways how you can contribute to the mod:
 - You can contribute to the code on [GitHub](https://github.com/RazoomGD/geode-object-groups)
@@ -24,7 +26,7 @@ You have several ways how you can contribute to the mod:
 
 ***
 
-## Credits
+## <cj>Credits</c>
 
 - Thanks to many people, who suggested that idea. I don't claim the idea as my own. I just implemented it in GD.
 

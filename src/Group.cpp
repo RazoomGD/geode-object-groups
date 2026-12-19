@@ -4,7 +4,7 @@
 #include "popups/AddObjectActionPopup.hpp"
 #include "DragLayer.cpp"
 
-#include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
+#include <alphalaneous.editortab_api/API.hpp>
 
 
 struct GroupItemInfo : public CCObject {
@@ -21,9 +21,9 @@ int getIdForOpenedTab() {
     static const int defaultObjectForTab[] = 
         {83, 467, 1743, 8, 506, 36, 1327, 4065, 1587, 3910, 107, 1707, 899};
     int id = 3823; // :)
-    if (auto tabId = alpha::editor_tabs::getCurrentTab()) {
-        if (auto node = alpha::editor_tabs::nodeForTab(*tabId)) {
-            if (auto uObj = tryGetBarInfo(*node)) {
+    if (auto tab = alpha::editor_tabs::getCurrentTab()) {
+        if (auto node = tab->getNode()) {
+            if (auto uObj = tryGetBarInfo(node)) {
                 int idx = uObj->m_tabIndx;
                 if (idx >= 0 && idx <= 12) {
                     id = defaultObjectForTab[idx];
@@ -362,7 +362,7 @@ void Group::changeGroupState(GroupState state) {
     }
 
     auto pinLayer = Global::editor()->m_fields->pinnedGroupsNode;
-    pinLayer->setScale(getTabScale());
+    Global::editor()->updatePinnedGroupsScale();
     
     if (!getParent()) {
         pinLayer->addChild(this);
@@ -779,7 +779,7 @@ void Group::deleteRow(uint32_t index) {
 // utility for getting plus button
 CreateMenuItem* Group::getPlusButton() {
     auto btnSpr = ButtonSprite::create(
-        CCSprite::create(), 32, 0, 32, 1, true, "OG_button_plus.png"_spr, true);
+        CCSprite::create(), 32, 0, 32, 1, true, "OG_button_plus.png"_spr, true, 0);
     auto cmi = CreateMenuItem::create(btnSpr, nullptr, this, menu_selector(Group::onInnerPlusButton));
     cmi->m_scaleMultiplier = 1;
     cmi->m_objectID = 0;

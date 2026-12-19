@@ -3,6 +3,7 @@
 #include "Group.hpp"
 
 #include <Geode/modify/EditorUI.hpp>
+#include <alphalaneous.editortab_api/API.hpp>
 
 class $modify(MyEditorUI, EditorUI) {
 	struct Fields {
@@ -34,8 +35,8 @@ class $modify(MyEditorUI, EditorUI) {
 
 	static void onModify(auto& self) {
         (void) self.setHookPriorityAfterPost("EditorUI::init", "nwo5.better_object_tab_icons");
-        (void) self.setHookPriorityAfterPost("EditorUI::init", "hjfod.betteredit");
-        // (void) self.setHookPriorityAfterPost("EditorUI::toggleMode", "alphalaneous.editortab_api");
+        // (void) self.setHookPriorityAfterPost("EditorUI::init", "hjfod.betteredit");
+        (void) self.setHookPriorityAfterPost("EditorUI::init", "alphalaneous.editortab_api");
         // (void) self.setHookPriorityBeforePost("EditorUI::init", "viper.object_pinning");
 		(void) self.setHookPriorityPre("EditorUI::onCreateButton", Priority::EarlyPre);
     }
@@ -50,10 +51,11 @@ class $modify(MyEditorUI, EditorUI) {
 	void setupSearchTab();
 	void updateGroupUIDs();
 	void updateUiScale();
+	void updatePinnedGroupsScale();
 	
 	// hooks
 	bool init(LevelEditorLayer* editorLayer);
-	void toggleMode(CCObject* sender);
+	void updateBuildUI(bool show);
 	void updateCreateMenu(bool p0);
 	void onCreateButton(CCObject* sender);
 	void showUI(bool show);
@@ -79,13 +81,13 @@ class $modify(MyEditorUI, EditorUI) {
 	void addButtonsAndReloadButtonBar(CCArrayExt<CreateMenuItem*> buttons, EditButtonBar* forceTab=nullptr);
 	void deleteButtonFromTab(EditButtonBar* bar, int idx, bool ungroup);
 	void createIconForTheTabFromSelectedObjects();
-	bool setSpiteToTabByIndexFromString(const std::string& objectString, CCMenuItemToggler* tab, uint8_t tabIdx);
+	CCNode* createTabIcon(const std::string& objectString, uint8_t tabIdx);
 	matjson::Value barToJsonValue(EditButtonBar* bar, std::set<int> &custom);
 	void execForeachGroup(std::function<void(Group*, int tabIndex)> func, int whatTab=-1);
 	bool addItemToActiveGroupByCmi(CreateMenuItem* cmi);
 	int registerNewCustomObject(std::string oldStr);
 	std::map<std::string, std::string> getCustomObjects(std::set<int> const &which);
-	void loadGroups(EditButtonBar* bar, CCArray* oldButtons, int tab, int p1, int p2, bool p3);
+	void loadGroups(CCArray* items, int tab);
 	EditButtonBar* getCurrentTabIfAllowed();
 	void updateHover(float);
 
