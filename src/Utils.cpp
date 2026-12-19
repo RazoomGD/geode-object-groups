@@ -165,13 +165,29 @@ void colorCustomObjectAdvanced(CCArrayExt<GameObject*> gameObjects) {
         bool m_blending;
     };
 
+    auto isColorTrigger = [] (int id) {
+        return id == 29 || id == 30 || id == 105 || id == 744 || id == 899 || id == 900 || id == 915;
+    };
+
+    auto getTargetColorIndex = [] (EffectGameObject* obj) {
+        switch (obj->m_objectID) {
+            case 29: return int(GJColorIndex::BG);
+            case 30: return int(GJColorIndex::G1);
+            case 105: return int(GJColorIndex::Obj);
+            case 744: return int(GJColorIndex::TDL);
+            case 900: return int(GJColorIndex::G2);
+            case 915: return int(GJColorIndex::L);
+            default: return obj->m_targetColor;
+        }
+    };
+
     std::vector<ObjectInfo> colorTriggers;
     for (auto obj : gameObjects) {
-        if (obj->isColorTrigger()) {
+        if (isColorTrigger(obj->m_objectID)) {
             auto effObj = static_cast<EffectGameObject*>(obj);
             ObjectInfo info {
                 .posX = effObj->getPositionX(),
-                .colID = effObj->getTargetColorIndex(),
+                .colID = getTargetColorIndex(effObj),
                 .col3b = effObj->m_triggerTargetColor,
                 .opacity = effObj->m_opacity,
                 .m_blending = effObj->m_usesBlending,
