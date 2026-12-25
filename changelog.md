@@ -1,3 +1,7 @@
+# 2.2.5
+- [x] Recompile the mod for newer Geode version
+- [x] Fix ifstream crash on Android
+
 # 2.2.4
 - [x] GD 2.2091 support
 - [x] Migrate to EditorTabAPI 3.0.0

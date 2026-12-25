@@ -1,8 +1,7 @@
 #include "Group.hpp"
 #include "EditorUI.hpp"
 
-#include <iostream>
-#include <fstream>
+#include <Geode/utils/file.hpp>
 #include <asp/fs/Path.hpp>
 
 #include <alphalaneous.editortab_api/API.hpp>
@@ -22,9 +21,11 @@ $on_mod(Loaded) {
             log::error("DEFAULT CONFIG FILE NOT FOUND! YOU SHOULD NOT HAVE DELETED IT!");
             log::error("PATH: {}", defaultPath.string());
         } else {
-            std::ifstream src(defaultPath.string(), std::ios::binary);
-            std::ofstream dst(configPath.string(), std::ios::binary);
-            dst << src.rdbuf();
+            auto data = utils::file::readString(defaultPath);
+            if (!data || !utils::file::writeString(configPath, data.unwrap())) {
+                log::error("Failed to copy default config");
+                return;
+            }
             log::info("Config file updated from the default config");
         }
     }
@@ -70,24 +71,18 @@ int writeConfigToJson(std::string filename) {
     });
 
     // write file
-    std::ofstream jsonFile(filename, std::ios::out | std::ios::trunc);
-    if (!jsonFile) return -1;
-    
-    jsonFile << jsonObj.dump() << std::endl;
-    jsonFile.close();
-    
-    return 0;
+    return utils::file::writeString(filename, jsonObj.dump() + "\n") ? 0 : -1;
 }
 
 
 // load config from json file to global buffers (Global->m_groups)
 // return 0 on success, -1 on file error, -2 on json error
 int readConfigFromJson(std::string filename) {
-    std::ifstream jsonFile(filename);
-    if (!jsonFile) {
+    auto data = utils::file::readString(filename);
+    if (!data) {
         return -1;
     }
-    auto res = matjson::parse(jsonFile);
+    auto res = matjson::parse(data.unwrap());
     if (!res.isOk()) {
         return -2;
     }
