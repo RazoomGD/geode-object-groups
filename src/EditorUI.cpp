@@ -30,11 +30,29 @@ static void reloadBarItems(EditButtonBar* bar) {
 	}
 }
 
+// Well... 
+// when scroll is enabled there are no pages - buttons always on one page
+// when not scrollable buttons go from top to bottom, when scrollable - from left to right
+struct TinkerScroll {bool enabled; bool scrollable;};
+
+static TinkerScroll isTinkerScroll(EditButtonBar* bar) {
+	if (auto idk1 = bar->getChildByID("alphalaneous.editortab_api/container")) {
+		if (auto idk2 = idk1->getChildByID("alphalaneous.tinker/content-container")) {
+			if (auto idk3 = idk2->getChildByID("alphalaneous.tinker/buttons-scroll-bar")) {
+				return {true, idk3->isVisible()}; // found Tinker's scrollbar
+			}
+		}
+	}
+	return {false, false};
+}
+
 void MyEditorUI::setupRowMenu() {
 	const auto rowMenu = CCMenu::create();
 	const auto rowMenu2 = CCMenu::create();
+	const auto rowMenu3 = CCMenu::create();
 	addChild(rowMenu);
 	addChild(rowMenu2);
+	addChild(rowMenu3);
 	rowMenu->setAnchorPoint({0.5, 0});
 	rowMenu->setLayout(RowLayout::create()->setGap(8));
 	rowMenu->setID("row_menu"_spr);
@@ -42,6 +60,10 @@ void MyEditorUI::setupRowMenu() {
 	rowMenu2->setAnchorPoint({0.5, 0});
 	rowMenu2->setLayout(RowLayout::create()->setGap(8));
 	rowMenu2->setID("row_menu_2"_spr);
+
+	rowMenu3->setAnchorPoint({0.5, 0});
+	rowMenu3->setLayout(RowLayout::create()->setGap(8));
+	rowMenu3->setID("row_menu_3"_spr);
 
 	auto newObjectBtn = CCMenuItemSpriteExtra::create(
 		CCSprite::create("OG_rowBtn_newObject.png"_spr), this, 
@@ -71,14 +93,18 @@ void MyEditorUI::setupRowMenu() {
 		CCSprite::create("OG_rowBtn_moveUp.png"_spr), this, 
 		menu_selector(MyEditorUI::onMoveButton)
 	);
-	// auto moveTabBackwardBtn = CCMenuItemSpriteExtra::create(
-	// 	CCSprite::create("OG_rowBtn_moveLeft.png"_spr), this, 
-	// 	menu_selector(MyEditorUI::onMoveTabButton)
-	// );
-	// auto moveTabForwardBtn = CCMenuItemSpriteExtra::create(
-	// 	CCSprite::create("OG_rowBtn_moveRight.png"_spr), this, 
-	// 	menu_selector(MyEditorUI::onMoveTabButton)
-	// );
+	auto moveTabBackwardBtn = CCMenuItemSpriteExtra::create(
+		CCSprite::create("OG_rowBtn_moveLeft2.png"_spr), this, 
+		menu_selector(MyEditorUI::onMoveTabButton)
+	);
+	auto moveTabForwardBtn = CCMenuItemSpriteExtra::create(
+		CCSprite::create("OG_rowBtn_moveRight2.png"_spr), this, 
+		menu_selector(MyEditorUI::onMoveTabButton)
+	);
+	auto cancelTabBtn = CCMenuItemSpriteExtra::create(
+		CCSprite::create("OG_rowBtn_cancel2.png"_spr), this, 
+		menu_selector(MyEditorUI::onResetTabOrder)
+	);
 	auto saveMeBtn = CCMenuItemSpriteExtra::create(
 		CCSprite::create("OG_rowBtn_save.png"_spr), this, 
 		menu_selector(MyEditorUI::onSaveButton)
@@ -96,8 +122,8 @@ void MyEditorUI::setupRowMenu() {
 	moveDownBtn->setTag('d');
 	moveForwardBtn->setTag('f');
 	moveBackwardBtn->setTag('b');
-	// moveTabForwardBtn->setTag('f');
-	// moveTabBackwardBtn->setTag('b');
+	moveTabForwardBtn->setTag('f');
+	moveTabBackwardBtn->setTag('b');
 
 	rowMenu->addChild(newObjectBtn);
 	rowMenu->addChild(newGroupBtn);
@@ -114,16 +140,20 @@ void MyEditorUI::setupRowMenu() {
 	rowMenu2->addChild(moveBackwardBtn);
 	rowMenu2->addChild(moveForwardBtn);
 	// rowMenu2->addChild(text2);
-	// rowMenu2->addChild(moveTabBackwardBtn);
-	// rowMenu2->addChild(moveTabForwardBtn);
+	rowMenu3->addChild(moveTabBackwardBtn);
+	rowMenu3->addChild(cancelTabBtn);
+	rowMenu3->addChild(moveTabForwardBtn);
 
 	rowMenu->setContentWidth(550);
 	rowMenu->updateLayout();
 	rowMenu2->setContentWidth(225);
 	rowMenu2->updateLayout();
+	rowMenu3->setContentWidth(170);
+	rowMenu3->updateLayout();
 
 	m_fields->rowMenu = rowMenu;
 	m_fields->rowMenu2 = rowMenu2;
+	m_fields->rowMenu3 = rowMenu3;
 }
 
 
@@ -178,12 +208,14 @@ void MyEditorUI::updateUiScale() {
 
 	auto rowMenu = m_fields->rowMenu;
 	auto rowMenu2 = m_fields->rowMenu2;
+	auto rowMenu3 = m_fields->rowMenu3;
 
 	rowMenu->setPosition(ccp(CCDirector::get()->getWinSize().width / 2, 111 * tabScale));
 	float maxWidth = std::min(320.f, CCDirector::get()->getWinSize().width - 96 * 2 + 10);
 	float rowMenuScale = maxWidth / rowMenu->getContentWidth() * commonScale;
 	rowMenu->setScale(rowMenuScale);
 	rowMenu2->setScale(rowMenuScale);
+	rowMenu3->setScale(rowMenuScale);
 
 	m_fields->buildTabRightMenu->setPosition(ccp(CCDirector::get()->getWinSize().width - (7 + 
 		getChildByID("toolbar-toggles-menu")->getContentWidth()) * tabScale, 2.5));
@@ -271,6 +303,9 @@ void MyEditorUI::loadGroups(CCArray* items, int tab) {
 
 
 void MyEditorUI::setupExtraTabs(std::set<uint8_t> const &which) {
+	auto order = Mod::get()->getSavedValue<matjson::Value>("tab_order");
+	if (!order.isObject()) order = matjson::makeObject({});
+
 	for (int i = 0; i < 16; i++) {
 		if (!which.contains(i)) continue;
 
@@ -282,16 +317,23 @@ void MyEditorUI::setupExtraTabs(std::set<uint8_t> const &which) {
 		auto buildMode = alpha::editor_tabs::getMode(alpha::editor_tabs::Build);
 		auto editButtonBar = alpha::editor_tabs::EditorTab::create(CCArray::create(), 0, true);
 		auto objStr = Mod::get()->getSavedValue<std::string>(fmt::format("tab_{}_icon", tabIdx), "");
-		buildMode->createTab(tabId, editButtonBar, createTabIcon(objStr, tabIdx));
+		auto tab = buildMode->createTab(tabId, editButtonBar, createTabIcon(objStr, tabIdx));
 
 		editButtonBar->setUserObject(BAR_USER_OBJ_ID, new BarInfo(tabIdx));
 		loadGroups(editButtonBar->getItems(), tabIdx);
 		editButtonBar->reloadAllItems();
+
+		if (auto val = order.get(tab->getID())) {
+			tab->setPriority(val.unwrap().asInt().unwrapOr(tab->getPriority()));
+		}
 	}
 }
 
 
 void MyEditorUI::setupVanillaTabs() {
+	auto order = Mod::get()->getSavedValue<matjson::Value>("tab_order");
+	if (!order.isObject()) order = matjson::makeObject({});
+
 	for (int i = 0; i < 13; i++) {
 		auto tabId = vanillaTabsInfo[i].barId;
 		auto tabIdAttempt2 = utils::string::replace(tabId, "-tab-bar", "");
@@ -314,6 +356,9 @@ void MyEditorUI::setupVanillaTabs() {
 				toggler->setIcon(icon);
 				icon->setPosition(pos);
 			}
+		}
+		if (auto val = order.get(tab->getID())) {
+			tab->setPriority(val.unwrap().asInt().unwrapOr(tab->getPriority()));
 		}
 	}
 }
@@ -401,6 +446,7 @@ void MyEditorUI::onToggleEditGroupsMode(CCObject* sender) {
 		auto btn = static_cast<CCMenuItemSpriteExtra*>(sender);
 		if (auto menu = m_fields->rowMenu) menu->setVisible(enable);
 		if (auto menu2 = m_fields->rowMenu2) menu2->setVisible(false);
+		if (auto menu3 = m_fields->rowMenu3) menu3->setVisible(false);
 		if (btn) btn->setColor(enable ? ccc3(127, 127, 127) : ccc3(255, 255, 255));
 		m_fields->buttonFrame->setVisible(enable);
 	};
@@ -534,7 +580,7 @@ void MyEditorUI::updateHover(float dt) {
 	// if we are in mode-4, we don't care about coordinates as we can 
 	// get touched button directly from CCMenu
 	if (Global::get().m_settings.m_hoverMode == 4) {
-		if (auto currentBar = getCurrentTabIfAllowed()) {
+		if (auto currentBar = getCurrentTabIfAllowed(); currentBar && !isTinkerScroll(currentBar).scrollable) {
 			int currentPage = mod(currentBar->m_scrollLayer->m_page, currentBar->m_scrollLayer->getTotalPages());
 			auto sz = getBarSize();
 			int firstIndex = sz.cols * sz.rows * currentPage; // index the first obj on current page		
@@ -593,17 +639,8 @@ void MyEditorUI::updateHover(float dt) {
 	
 	// find visible buttons
 	int firstIndex, lastIndex;
-	bool isScroll = false;
-	if (auto idk1 = currentBar->getChildByID("alphalaneous.editortab_api/container")) {
-		if (auto idk2 = idk1->getChildByID("alphalaneous.tinker/content-container")) {
-			if (auto idk3 = idk2->getChildByID("alphalaneous.tinker/buttons-scroll-bar")) {
-				// found Tinker's scrollbar
-				isScroll = idk3->isVisible();
-			}
-		}
-	}
 
-	if (isScroll) {
+	if (isTinkerScroll(currentBar).enabled) {
 		firstIndex = 0;
 		lastIndex = currentBar->m_buttonArray->count() - 1;
 	} else {
@@ -826,7 +863,7 @@ void MyEditorUI::onMoveButton(CCObject* sender) {
 	int newIndex = index;
 	auto sz = getBarSize();
 
-	if (currentTab->getChildByID("alphalaneous.tinker/buttons-scroll-layer")) {
+	if (isTinkerScroll(currentTab).scrollable) {
 		switch (sender->getTag()) {
 			case 'f': newIndex += sz.rows; break;
 			case 'b': newIndex += -sz.rows; break;
@@ -899,38 +936,87 @@ void MyEditorUI::onMoveButton(CCObject* sender) {
 void MyEditorUI::onToggleSecondRowMenu(CCObject*) {
 	auto rowMenu = m_fields->rowMenu;
 	auto rowMenu2 = m_fields->rowMenu2;
-	if (!rowMenu || !rowMenu2) return;
-	rowMenu2->setPosition(CCDirector::get()->getWinSize().width / 2, 4 + rowMenu->getPosition().y + rowMenu->getScaledContentHeight());
-	rowMenu2->setVisible(!rowMenu2->isVisible());
-	rowMenu2->setScale(rowMenu->getScale());
+	auto rowMenu3 = m_fields->rowMenu3;
+	if (!rowMenu || !rowMenu2 || !rowMenu3) return;
+	if (rowMenu3->isVisible()) {
+		rowMenu3->setVisible(false);
+	} else {
+		rowMenu2->setPosition(CCDirector::get()->getWinSize().width / 2, 4 + rowMenu->getPosition().y + rowMenu->getScaledContentHeight());
+		rowMenu2->setVisible(!rowMenu2->isVisible());
+		rowMenu2->setScale(rowMenu->getScale());
+	}
 }
 
-// todo: some time in the future
-// void MyEditorUI::onMoveTabButton(CCObject* sender) {
-// 	if (auto currTabId = alpha::editor_tabs::getCurrentTab()) {
-// 		if (auto toggler = alpha::editor_tabs::togglerForTab(*currTabId)) {
-// 			if (auto menu = (*toggler)->getParent()) {
-// 				auto children = menu->getChildren();
-// 				auto idx = children->indexOfObject(*toggler);
-// 				if (idx == UINT_MAX) return;
-// 				if (sender->getTag() == 'f') {
-// 					for (int i = idx + 1; i < children->count(); i++) {
-// 						auto next = static_cast<CCNode*>(children->objectAtIndex(i));
-// 						menu->swapChildIndices(*toggler, next);
-// 						if (next->isVisible()) break;
-// 					}
-// 				} else {
-// 					for (int i = idx - 1; i >= 0; i--) {
-// 						auto prev = static_cast<CCNode*>(children->objectAtIndex(i));
-// 						menu->swapChildIndices(*toggler, prev);
-// 						if (prev->isVisible()) break;
-// 					}
-// 				}
-// 				menu->updateLayout();
-// 			}
-// 		}
-// 	}
-// }
+void MyEditorUI::onToggleThirdRowMenu(CCObject*) {
+	auto rowMenu = m_fields->rowMenu;
+	auto rowMenu2 = m_fields->rowMenu2;
+	auto rowMenu3 = m_fields->rowMenu3;
+	if (!rowMenu || !rowMenu2 || !rowMenu3) return;
+	rowMenu2->setVisible(false);
+	rowMenu3->setPosition(CCDirector::get()->getWinSize().width / 2, 4 + rowMenu->getPosition().y + rowMenu->getScaledContentHeight());
+	rowMenu3->setVisible(!rowMenu3->isVisible());
+	rowMenu3->setScale(rowMenu->getScale());
+}
+
+void MyEditorUI::onMoveTabButton(CCObject* sender) {
+	auto currentTab = alpha::editor_tabs::getCurrentTab();
+	auto mode = alpha::editor_tabs::getMode(alpha::editor_tabs::Build);
+	std::vector<alpha::editor_tabs::Tab*> tabs;
+	for (auto tab : mode->getAllTabs()) {
+		tabs.push_back(tab.get());
+	}
+	std::sort(tabs.begin(), tabs.end(), [](auto a, auto b){
+		return a->getPriority() < b->getPriority();
+	});
+	int idx1 = -1;
+    for (int i = 0; i < tabs.size(); i++) {
+        if (tabs[i] == currentTab) {
+			idx1 = i;
+			break; 
+		}
+	}
+	if (idx1 == -1) return;
+	int idx2 = sender->getTag() == 'f' ? (idx1+1) : (idx1-1);
+	if (idx2 < 0 || idx2 >= int(tabs.size())) return;
+
+	auto tmp = tabs[idx1]->getPriority();
+    tabs[idx1]->setPriority(tabs[idx2]->getPriority());
+    tabs[idx2]->setPriority(tmp);
+	std::swap(tabs[idx1], tabs[idx2]);
+
+
+	auto order = Mod::get()->getSavedValue<matjson::Value>("tab_order");
+    if (!order.isObject()) order = matjson::makeObject({});
+
+    for (int i = 0; i < tabs.size() - 1; i++) {
+        if (tabs[i]->getPriority() >= tabs[i+1]->getPriority()) {
+            tabs[i+1]->setPriority(tabs[i]->getPriority() + 1);
+		}
+        order[tabs[i]->getID()] = tabs[i]->getPriority();
+		// log::info("{} -- {}", tabs[i]->getID(), tabs[i]->getPriority());
+    }
+	order[tabs.back()->getID()] = tabs.back()->getPriority();
+
+    Mod::get()->setSavedValue("tab_order", order);
+}
+
+
+void MyEditorUI::onResetTabOrder(CCObject*) {
+	createQuickPopup(
+		"Object Groups", 
+		"Are you sure you want to <cr>reset</c> tab order to default?\n"
+		"(I will ask you to reload the editor after that)",
+		"Reset", "Cancel",
+		[] (auto, bool isBtn2) {
+			if (!isBtn2) {
+				// actually I'm just lazy to do it other way
+				Mod::get()->setSavedValue("tab_order", matjson::makeObject({}));
+				alert("Order reset. Reload the editor to apply changes :(");
+			}
+		},
+		true, true
+	);
+}
 
 
 void MyEditorUI::onSaveButton(CCObject*) {
@@ -992,10 +1078,11 @@ void MyEditorUI::deleteButtonFromTab(EditButtonBar* bar, int idx, bool ungroup) 
 
 	if (getFocusedCmi() == cmi) setNewFocusedCmi(nullptr);
 
+	Ref<CreateMenuItem>{cmi}; // retain cmi until reloading all items
+	
 	if (auto group = Group::get(cmi)) {
-		cmi->retain();
-		group->retain();
-
+		Ref<Group>{group}; //retain group until the end of that if
+		
 		if (group->isSingle()) {
 			// single object
 			group->removeFromParent();
@@ -1026,9 +1113,6 @@ void MyEditorUI::deleteButtonFromTab(EditButtonBar* bar, int idx, bool ungroup) 
 		cmi->setUserObject(CMI_USER_OBJ_ID, nullptr);
 		group->setUserObject("abc"_spr, cmi);
 
-		cmi->release();
-		group->release();
-
 	} else {
 		// not a group
 		if (cmi->m_objectID == 0) {
@@ -1040,9 +1124,9 @@ void MyEditorUI::deleteButtonFromTab(EditButtonBar* bar, int idx, bool ungroup) 
 	}
 
 	// reload items
-	int currentPage = mod(bar->m_scrollLayer->m_page, bar->m_scrollLayer->getTotalPages());
+	// int currentPage = mod(bar->m_scrollLayer->m_page, bar->m_scrollLayer->getTotalPages());
 	reloadBarItems(bar);
-	bar->goToPage(currentPage);
+	// bar->goToPage(currentPage); -- new EditorTabApi does this for me
 
 	shortAlert(ungrouped ? "Ungrouped!" : "Deleted!");
 	Global::get().m_hasUnsavedOGChanges = true;
@@ -1273,25 +1357,32 @@ void MyEditorUI::addButtonsAndReloadButtonBar(CCArrayExt<CreateMenuItem*> button
 		return;
 	}
 
-	int currentPage = mod(tab->m_scrollLayer->m_page, tab->m_scrollLayer->getTotalPages());
+	int minVisibleIndex = 0;
+	int maxVisibleIndex = 99999;
+	if (isTinkerScroll(tab).enabled) {
+		// try to insert the button so that it is visible on screen
+		// but I dont care now...
+	} else {
+		int currentPage = mod(tab->m_scrollLayer->m_page, tab->m_scrollLayer->getTotalPages());
+		auto sz = getBarSize();
+		minVisibleIndex = sz.cols * sz.rows * currentPage; // index the first obj on current page
+		maxVisibleIndex = minVisibleIndex + sz.cols * sz.rows - 1;
+	}
 
-	auto sz = getBarSize();
-	int firstIndex = sz.cols * sz.rows * currentPage; // index the first obj on current page
-
-	// check if the selected cmi on the current page
+	int insertIndex = minVisibleIndex;
 	if (auto selectedCmi = getFocusedCmi()) {
 		auto array = tab->m_buttonArray;
-		for (int i = 0; i < sz.cols * sz.rows; i++) {
-			if (firstIndex + i >= array->count()) break;
-			if (array->objectAtIndex(firstIndex + i) == selectedCmi) { // found
-				firstIndex = firstIndex + i;
-				break;
+		auto idx = array->indexOfObject(selectedCmi);
+		if (idx != UINT_MAX) {
+			// focused button is in this tab and maybe on this page - let's check
+			if (idx >= minVisibleIndex && idx <= maxVisibleIndex) {
+				insertIndex = idx;
 			}
 		}
 	}
-	
+
 	for (auto* cmi : buttons) {
-		tab->m_buttonArray->insertObject(cmi, firstIndex++);
+		tab->m_buttonArray->insertObject(cmi, insertIndex++);
 		// select (or set frame to) newly created button
 		if (cmi->m_objectID != 0 && m_selectedObjectIndex == cmi->m_objectID) {
 			setColorToCreateBtnNew(cmi, false);
@@ -1301,7 +1392,7 @@ void MyEditorUI::addButtonsAndReloadButtonBar(CCArrayExt<CreateMenuItem*> button
 	reloadBarItems(tab);
 
 	// preserve the page
-	tab->goToPage(currentPage);
+	// tab->goToPage(currentPage); -- new EditorTabApi does this for me
 }
 
 
@@ -1321,50 +1412,50 @@ void MyEditorUI::addButtonsAndReloadButtonBar(CCArrayExt<CreateMenuItem*> button
 // }
 
 
-void MyEditorUI::performSearchResult(const std::string& query) {
-	auto sz = getBarSize();
-	int resultCount = sz.rows * sz.cols;
-	std::vector<std::pair<Group*, float>> res;
-	auto bar = m_fields->searchTabBar;
-	if (!bar) return;
+// void MyEditorUI::performSearchResult(const std::string& query) {
+// 	auto sz = getBarSize();
+// 	int resultCount = sz.rows * sz.cols;
+// 	std::vector<std::pair<Group*, float>> res;
+// 	auto bar = m_fields->searchTabBar;
+// 	if (!bar) return;
 
-	// close
-	if (auto opened = getOpenedOrHoveredGroupV2()) {
-		opened->changeGroupState(GroupState::CLOSED);
-	}
+// 	// close
+// 	if (auto opened = getOpenedOrHoveredGroupV2()) {
+// 		opened->changeGroupState(GroupState::CLOSED);
+// 	}
 
-	if (query.size() == 0) {
-		bar->m_buttonArray->removeAllObjects();
-		reloadBarItems(bar);
-		return;
-	}
+// 	if (query.size() == 0) {
+// 		bar->m_buttonArray->removeAllObjects();
+// 		reloadBarItems(bar);
+// 		return;
+// 	}
 
-	execForeachGroup([&query, &res](Group* g, int) {
-		if (!g->isSingle() && !g->getName().empty()) {
-			auto ratio = computeMatchRatio(g->getName(), query);
-			if (ratio > 0) res.push_back({g, ratio});
-		}
-	});
+// 	execForeachGroup([&query, &res](Group* g, int) {
+// 		if (!g->isSingle() && !g->getName().empty()) {
+// 			auto ratio = computeMatchRatio(g->getName(), query);
+// 			if (ratio > 0) res.push_back({g, ratio});
+// 		}
+// 	});
 
-	if (res.size() == 0) return;
+// 	if (res.size() == 0) return;
 
-	std::sort(res.begin(), res.end(), 
-		[](std::pair<Group*, float> a, std::pair<Group*, float> b) {
-			return a.second > b.second;
-		}
-	);
+// 	std::sort(res.begin(), res.end(), 
+// 		[](std::pair<Group*, float> a, std::pair<Group*, float> b) {
+// 			return a.second > b.second;
+// 		}
+// 	);
 
-	const float ratioLimit = res[0].second * 0.5f;
-	bar->m_buttonArray->removeAllObjects();
-	for (int i = 0; i < res.size(); i++) {
-		if (i == resultCount || res[i].second <= ratioLimit) break;
-		if (auto newCmi = cloneGroupCmi(res[i].first->getCmi(), res[i].first)) {
-			bar->m_buttonArray->addObject(newCmi);
-		}
-	}
+// 	const float ratioLimit = res[0].second * 0.5f;
+// 	bar->m_buttonArray->removeAllObjects();
+// 	for (int i = 0; i < res.size(); i++) {
+// 		if (i == resultCount || res[i].second <= ratioLimit) break;
+// 		if (auto newCmi = cloneGroupCmi(res[i].first->getCmi(), res[i].first)) {
+// 			bar->m_buttonArray->addObject(newCmi);
+// 		}
+// 	}
 
-	reloadBarItems(bar);
-}
+// 	reloadBarItems(bar);
+// }
 
 
 void MyEditorUI::onGotoObjectBtn(CCObject*) {

@@ -45,7 +45,7 @@
 
 void MyEditorUI::showUI(bool show) {
 	EditorUI::showUI(show);
-	CCNode* menus[] = {m_fields->rowMenu, m_fields->rowMenu2, m_fields->buildTabRightMenu, m_fields->buildTabLeftMenu};
+	CCNode* menus[] = {m_fields->rowMenu, m_fields->rowMenu2, m_fields->rowMenu3, m_fields->buildTabRightMenu, m_fields->buildTabLeftMenu};
 	for (auto menu : menus) {
 		if (!menu) continue;
 		for (auto ch : menu->getChildrenExt()) {

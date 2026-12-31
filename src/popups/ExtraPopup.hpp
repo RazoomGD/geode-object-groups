@@ -193,7 +193,7 @@ private:
             auto btn = static_cast<CCMenuItemSpriteExtra*>(m_removeButtons->objectAtIndex(i));
             btn->setEnabled(active);
             auto btnSpr = static_cast<ButtonSprite*>(btn->getChildByTag(1));
-            btnSpr->m_BGSprite->setOpacity(active ? 255 : 100);
+            btnSpr->m_bgSprite->setOpacity(active ? 255 : 100);
             btnSpr->m_label->setOpacity(active ? 255 : 100);
         }
     }

@@ -9,6 +9,7 @@ class $modify(MyEditorUI, EditorUI) {
 	struct Fields {
 		CCMenu* rowMenu = nullptr;
 		CCMenu* rowMenu2 = nullptr;
+		CCMenu* rowMenu3 = nullptr;
 		CCMenu* buildTabRightMenu = nullptr;
 		CCMenu* buildTabLeftMenu = nullptr;
 		CCNode* pinnedGroupsNode = nullptr; // there must be only groups and nothing else
@@ -75,7 +76,9 @@ class $modify(MyEditorUI, EditorUI) {
 	void onGotoObjectBtn(CCObject*);
 	void onMoveButton(CCObject*);
 	void onToggleSecondRowMenu(CCObject*);
-	// void onMoveTabButton(CCObject*);
+	void onToggleThirdRowMenu(CCObject*);
+	void onMoveTabButton(CCObject*);
+	void onResetTabOrder(CCObject*);
 
 	// various helper methods
 	void addButtonsAndReloadButtonBar(CCArrayExt<CreateMenuItem*> buttons, EditButtonBar* forceTab=nullptr);
@@ -97,8 +100,8 @@ class $modify(MyEditorUI, EditorUI) {
 	void setNewSelectedGroupCmi(CreateMenuItem* groupCmi);
 	Group* getOpenedOrHoveredGroupV2();
 
-	void toggleSearch(bool forceToggleOff=false);
-	void performSearchResult(const std::string& query);
+	// void toggleSearch(bool forceToggleOff=false);
+	// void performSearchResult(const std::string& query);
 
 	// void updateGroupItem(int id);
 	void goToPageWithCmi(CreateMenuItem* target, bool focus=false);

@@ -33,10 +33,16 @@ protected:
         menu->addChildAtPosition(infoBtn, Anchor::TopRight, ccp(-18, -18));
 
         const float scale1 = 0.8, scale2 = 0.35 / scale1; // adjust button padding
-        CCSprite* spr = ButtonSprite::create("Create tab icon from\nselected objects", "bigFont.fnt", "GJ_button_01.png", scale1);
+        
+        CCSprite* spr = ButtonSprite::create("Tab icon from\nselected objects", "bigFont.fnt", "GJ_button_01.png", scale1);
         spr->setScale(scale2);
         auto btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MoreOptionsPopup::onCreateTabIcon));
-        menu->addChildAtPosition(btn, Anchor::Top, ccp(0, -55));
+        menu->addChildAtPosition(btn, Anchor::Top, ccp(-btn->getScaledContentWidth()/2-5+32, -55));        
+
+        spr = ButtonSprite::create("Tab\norder", "bigFont.fnt", "GJ_button_01.png", scale1);
+        spr->setScale(scale2);
+        btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MoreOptionsPopup::onEditTabOrder));
+        menu->addChildAtPosition(btn, Anchor::Top, ccp(btn->getScaledContentWidth()/2+5+32, -55));
         
         spr = ButtonSprite::create("Create group\nfrom layout", "bigFont.fnt", "GJ_button_03.png", scale1);
         spr->setScale(scale2);
@@ -96,6 +102,11 @@ protected:
 
     void onCreateTabIcon(CCObject*) {
         Global::editor()->createIconForTheTabFromSelectedObjects();
+        onClose(nullptr);
+    }
+
+    void onEditTabOrder(CCObject*) {
+        Global::editor()->onToggleThirdRowMenu(nullptr);
         onClose(nullptr);
     }
 
@@ -212,8 +223,9 @@ protected:
     void onInfoBtn(CCObject*) {
         auto winWidth = CCDirector::sharedDirector()->getWinSize().width;
         createQuickPopup("More Options", 
-            "- <co>Create tab icon from selected</c>: creates new icon for the current "
+            "- <co>Tab icon from selected</c>: creates new icon for the current "
             "tab from selected objects (select nothing to reset to default)\n"
+            "- <co>Tab order</c>: change order of the tab togglers\n"
             "- <co>Create group from layout</c>: tries to put selected objects into a new group while "
             "preserving their relative positions from editor\n"
             "- <co>New custom object</c>: creates a <cy>custom object</c> "

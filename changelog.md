@@ -1,3 +1,7 @@
+# 2.2.6
+- [x] Add option to change order of the tabs in "More Options" menu
+- [x] Improve compatibility with Tinker
+
 # 2.2.5
 - [x] Recompile the mod for newer Geode version
 - [x] Fix ifstream crash on Android
